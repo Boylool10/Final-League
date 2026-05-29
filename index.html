@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>MOBA Trainer</title>
+
+<style>
+
+*{
+  margin:0;
+  padding:0;
+  box-sizing:border-box;
+  font-family:Arial;
+}
+
+body{
+  overflow:hidden;
+  background:#0f1117;
+}
+
+canvas{
+  display:block;
+
+  background:
+    radial-gradient(circle at center,
+    #355e3b 0%,
+    #2d4a32 35%,
+    #1e2f22 70%,
+    #101812 100%);
+}
+
+#ui{
+  position:absolute;
+  top:10px;
+  left:10px;
+  color:white;
+  z-index:20;
+}
+
+.stat{
+  margin-bottom:6px;
+}
+
+#menuScreen{
+  position:absolute;
+  inset:0;
+  background:#0b0f18;
+  z-index:200;
+
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  align-items:center;
+
+  color:white;
+}
+
+#menuTitle{
+  font-size:72px;
+  margin-bottom:30px;
+}
+
+#scorePanel{
+  background:rgba(255,255,255,0.05);
+  padding:25px;
+  border-radius:20px;
+  margin-bottom:25px;
+  text-align:center;
+  min-width:320px;
+}
+
+#playButton{
+  padding:18px 40px;
+  font-size:28px;
+  border:none;
+  border-radius:14px;
+  cursor:pointer;
+}
+
+#gameOverScreen{
+  position:absolute;
+  inset:0;
+
+  background:rgba(0,0,0,0.9);
+
+  display:none;
+
+  justify-content:center;
+  align-items:center;
+  flex-direction:column;
+
+  color:white;
+
+  z-index:300;
+}
+
+#gameOverScreen h1{
+  font-size:72px;
+  margin-bottom:20px;
+}
+
+#gameOverScreen button{
+  padding:16px 30px;
+  font-size:22px;
+  border:none;
+  border-radius:14px;
+  cursor:pointer;
+  margin-top:20px;
+}
+
+#abilityBar{
+  position:absolute;
+
+  bottom:20px;
+  left:50%;
+
+  transform:translateX(-50%);
+
+  width:260px;
+  height:90px;
+
+  background:rgba(0,0,0,0.8);
+
+  border-radius:20px;
+
+  display:flex;
+  justify-content:space-around;
+  align-items:center;
+
+  z-index:100;
+}
+
+.ability{
+  width:65px;
+  height:65px;
+
+  border-radius:14px;
+
+  display:flex;
+  justify-content:center;
+  align-items:center;
+
+  color:white;
+  font-size:28px;
+  font-weight:bold;
+
+  position:relative;
+  overflow:hidden;
+}
+
+#qAbility{
+  background:deepskyblue;
+}
+
+#fAbility{
+  background:gold;
+}
+
+.overlay{
+  position:absolute;
+  bottom:0;
+  left:0;
+
+  width:100%;
+  height:0%;
+
+  background:rgba(0,0,0,0.7);
+}
+
+.text{
+  position:relative;
+  z-index:2;
+}
+
+</style>
+</head>
+
+<body>
+
+<div id="menuScreen">
+
+  <h1 id="menuTitle">
+    MOBA TRAINER
+  </h1>
+
+  <div id="scorePanel">
+
+    <h2>BEST RECORDS</h2>
+
+    <p id="bestTime">
+      Best Survival: 0s
+    </p>
+
+    <p id="bestHits">
+      Best Hits: 0
+    </p>
+
+  </div>
+
+  <button id="playButton">
+    PLAY
+  </button>
+
+</div>
+
+<div id="ui">
+
+  <div class="stat">
+    Hits:
+    <span id="hits">0</span>
+  </div>
+
+  <div class="stat">
+    Dodges:
+    <span id="dodges">0</span>
+  </div>
+
+  <div class="stat">
+    Accuracy:
+    <span id="accuracy">0%</span>
+  </div>
+
+</div>
+
+<div id="abilityBar">
+
+  <div class="ability" id="qAbility">
+
+    <div class="overlay" id="qOverlay"></div>
+
+    <div class="text" id="qText">
+      Q
+    </div>
+
+  </div>
+
+  <div class="ability" id="fAbility">
+
+    <div class="overlay" id="fOverlay"></div>
+
+    <div class="text" id="fText">
+      F
+    </div>
+
+  </div>
+
+</div>
+
+<div id="gameOverScreen">
+
+  <h1>YOU LOST</h1>
+
+  <h2 id="finalTime"></h2>
+
+  <h2 id="finalHits"></h2>
+
+  <button onclick="returnMenu()">
+    Return To Menu
+  </button>
+
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+const PLAYER_SKILLSHOT_RANGE = 500;
+const ENEMY_ATTACK_RANGE = 600;
+
+const zone = {
+
+  x: canvas.width/2,
+  y: canvas.height/2,
+
+  radius: 900,
+
+  shrinkSpeed: 0.072,
+
+  damageCooldown: 0
+};
+
+let gameStarted = false;
+let gameOver = false;
+
+let mouseX = 0;
+let mouseY = 0;
+
+let hits = 0;
+let dodges = 0;
+let shots = 0;
+
+let startTime = 0;
+
+let canQ = true;
+let canF = true;
+
+const enemies = [];
+const projectiles = [];
+const enemyProjectiles = [];
+
+const player = {
+  x: canvas.width/2,
+  y: canvas.height/2,
+  radius:20,
+  speed:3,
+  color:"white",
+  targetX:canvas.width/2,
+  targetY:canvas.height/2
+};
+
+window.addEventListener("mousemove",(e)=>{
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+});
+
+canvas.addEventListener("contextmenu",(e)=>{
+  e.preventDefault();
+
+  player.targetX = e.clientX;
+  player.targetY = e.clientY;
+});
+
+document.getElementById("playButton")
+.addEventListener("click",()=>{
+
+  document.getElementById(
+    "menuScreen"
+  ).style.display = "none";
+
+  resetGame();
+
+  gameStarted = true;
+});
+
+function resetGame(){
+
+
+zone.radius = 900;
+  hits = 0;
+  dodges = 0;
+  shots = 0;
+
+  enemies.length = 0;
+  projectiles.length = 0;
+  enemyProjectiles.length = 0;
+
+  player.x = canvas.width/2;
+  player.y = canvas.height/2;
+
+  startTime = Date.now();
+
+  gameOver = false;
+
+  updateUI();
+}
+
+function loadScores(){
+
+  const bestTime =
+    localStorage.getItem("bestTime") || 0;
+
+  const bestHits =
+    localStorage.getItem("bestHits") || 0;
+
+  document.getElementById(
+    "bestTime"
+  ).textContent =
+    "Best Survival: " + bestTime + "s";
+
+  document.getElementById(
+    "bestHits"
+  ).textContent =
+    "Best Hits: " + bestHits;
+}
+
+loadScores();
+
+function updateUI(){
+
+  document.getElementById(
+    "hits"
+  ).textContent = hits;
+
+  document.getElementById(
+    "dodges"
+  ).textContent = dodges;
+
+  const accuracy =
+    shots > 0
+      ? Math.round((hits/shots)*100)
+      : 0;
+
+  document.getElementById(
+    "accuracy"
+  ).textContent =
+    accuracy + "%";
+}
+
+function spawnEnemy(){
+
+  // random angle around the zone
+  const angle =
+    Math.random() * Math.PI * 2;
+
+  // spawn on edge of zone
+  const x =
+    zone.x +
+    Math.cos(angle) * (zone.radius - 40);
+
+  const y =
+    zone.y +
+    Math.sin(angle) * (zone.radius - 40);
+
+const rand = Math.random();
+
+const isAOE =
+  rand < 0.25;
+
+const isHoming =
+  rand >= 0.25 && rand < 0.45;
+
+  enemies.push({
+
+    id: Date.now() + Math.random(),
+    x,
+    y,
+
+    radius:isAOE ? 28 : isHoming ? 24 : 20,
+
+color:isAOE
+  ? "purple"
+  : isHoming
+  ? "lime"
+  : "red",
+
+type:isAOE
+  ? "aoe"
+  : isHoming
+  ? "homing"
+  : "normal",
+
+    shootCooldown:10,
+
+    strafeOffset:
+      Math.random()*1000
+  });
+}
+
+setInterval(()=>{
+
+  if(gameStarted && !gameOver){
+    spawnEnemy();
+  }
+
+},3000);
+
+function shootProjectile(){
+
+  const angle =
+    Math.atan2(
+      mouseY-player.y,
+      mouseX-player.x
+    );
+
+  projectiles.push({
+
+    x:player.x,
+    y:player.y,
+
+    startX:player.x,
+    startY:player.y,
+
+    range:PLAYER_SKILLSHOT_RANGE,
+
+    radius:12,
+    speed:14,
+
+    dx:Math.cos(angle),
+    dy:Math.sin(angle),
+
+    color:"deepskyblue"
+  });
+
+  shots++;
+
+  updateUI();
+}
+
+window.addEventListener("keydown",(e)=>{
+
+  if(e.key.toLowerCase()==="q"){
+
+    if(!canQ || gameOver) return;
+
+    canQ = false;
+
+    shootProjectile();
+
+    let cd = 1.5;
+
+    const interval =
+      setInterval(()=>{
+
+      cd -= 0.1;
+
+      document.getElementById(
+        "qText"
+      ).textContent =
+        cd > 0
+          ? cd.toFixed(1)
+          : "Q";
+
+      document.getElementById(
+        "qOverlay"
+      ).style.height =
+        ((cd/1.5)*100)+"%";
+
+      if(cd <= 0){
+
+        clearInterval(interval);
+
+        canQ = true;
+
+        document.getElementById(
+          "qOverlay"
+        ).style.height = "0%";
+      }
+
+    },100);
+  }
+
+  if(e.key.toLowerCase()==="f"){
+
+    if(!canF || gameOver) return;
+
+    canF = false;
+
+    const dx = mouseX-player.x;
+    const dy = mouseY-player.y;
+
+    const dist =
+      Math.sqrt(dx*dx+dy*dy);
+
+    if(dist > 0){
+
+      player.x +=
+        (dx/dist)*180;
+
+      player.y +=
+        (dy/dist)*180;
+    }
+
+    let cd = 5;
+
+    const interval =
+      setInterval(()=>{
+
+      cd -= 0.1;
+
+      document.getElementById(
+        "fText"
+      ).textContent =
+        cd > 0
+          ? cd.toFixed(1)
+          : "F";
+
+      document.getElementById(
+        "fOverlay"
+      ).style.height =
+        ((cd/5)*100)+"%";
+
+      if(cd <= 0){
+
+        clearInterval(interval);
+
+        canF = true;
+
+        document.getElementById(
+          "fOverlay"
+        ).style.height = "0%";
+      }
+
+    },100);
+  }
+
+});
+
+function movePlayer(){
+
+  const dx =
+    player.targetX-player.x;
+
+  const dy =
+    player.targetY-player.y;
+
+  const dist =
+    Math.sqrt(dx*dx+dy*dy);
+
+  if(dist > player.speed){
+
+    player.x +=
+      (dx/dist)*player.speed;
+
+    player.y +=
+      (dy/dist)*player.speed;
+  }
+}
+
+function updateEnemies(){
+
+  enemies.forEach(enemy=>{
+
+    const dx =
+      player.x-enemy.x;
+
+    const dy =
+      player.y-enemy.y;
+
+    const dist =
+      Math.sqrt(dx*dx+dy*dy);
+
+    if(dist > 0){
+
+      enemy.x +=
+        (dx/dist)*1.2;
+
+      enemy.y +=
+        (dy/dist)*1.2;
+    }
+
+    enemy.x +=
+      Math.sin(
+        Date.now()/500 +
+        enemy.strafeOffset
+      )*2;
+
+    enemy.shootCooldown--;
+
+    if(enemy.shootCooldown<=0){
+
+      enemyShoot(enemy);
+
+      // faster attack speed
+      enemy.shootCooldown = 90;
+    }
+  });
+}
+
+
+function enemyShoot(enemy){
+
+if(enemy.type === "homing"){
+
+  enemyProjectiles.push({
+
+    x:enemy.x,
+    y:enemy.y,
+
+    radius:14,
+
+    speed:2.2,
+
+    dx:0,
+    dy:0,
+
+   homing:true,
+
+ownerId: enemy.id,
+
+    color:"lime"
+  });
+
+  return;
+}
+
+  const dx =
+    player.x - enemy.x;
+
+  const dy =
+    player.y - enemy.y;
+
+  const dist =
+    Math.sqrt(dx*dx + dy*dy);
+
+  if(dist > ENEMY_ATTACK_RANGE){
+    return;
+  }
+
+  if(enemy.type === "aoe"){
+
+    for(let i=0;i<8;i++){
+
+      const angle =
+        (Math.PI*2/8)*i;
+
+      enemyProjectiles.push({
+
+        x:enemy.x,
+        y:enemy.y,
+
+        radius:12,
+
+        speed:4,
+
+        dx:Math.cos(angle),
+        dy:Math.sin(angle),
+
+        color:"violet"
+      });
+    }
+
+    return;
+  }
+
+  const angle =
+    Math.atan2(
+      player.y-enemy.y,
+      player.x-enemy.x
+    );
+
+  enemyProjectiles.push({
+
+    x:enemy.x,
+    y:enemy.y,
+
+    radius:8,
+
+    speed:5,
+
+    dx:Math.cos(angle),
+    dy:Math.sin(angle),
+
+    color:"orange"
+  });
+}
+
+function updateProjectiles(){
+
+  for(let i=projectiles.length-1;i>=0;i--){
+
+    const p = projectiles[i];
+
+    p.x += p.dx*p.speed;
+    p.y += p.dy*p.speed;
+
+    const traveledX = p.x - p.startX;
+    const traveledY = p.y - p.startY;
+
+    const traveled =
+      Math.sqrt(
+        traveledX*traveledX +
+        traveledY*traveledY
+      );
+
+    if(traveled >= p.range){
+
+      projectiles.splice(i,1);
+
+      continue;
+    }
+
+    for(let j=enemies.length-1;j>=0;j--){
+
+      const e = enemies[j];
+
+      const dx = p.x-e.x;
+      const dy = p.y-e.y;
+
+      const dist =
+        Math.sqrt(dx*dx+dy*dy);
+
+      if(dist < p.radius+e.radius){
+
+        projectiles.splice(i,1);
+
+        const deadEnemy = enemies[j];
+
+        enemies.splice(j,1);
+
+        // remove homing shots from dead enemy
+        for(
+          let k=enemyProjectiles.length-1;
+          k>=0;
+          k--
+        ){
+
+          if(
+            enemyProjectiles[k].ownerId === deadEnemy.id
+          ){
+
+            enemyProjectiles.splice(k,1);
+          }
+        }
+
+        hits++;
+
+        updateUI();
+
+        break;
+      }
+    }
+  }
+}
+
+function updateEnemyProjectiles(){
+
+  for(
+    let i=enemyProjectiles.length-1;
+    i>=0;
+    i--
+  ){
+
+    const p =
+      enemyProjectiles[i];
+
+    // HOMING MOVEMENT
+    if(p.homing){
+
+      const hx =
+        player.x - p.x;
+
+      const hy =
+        player.y - p.y;
+
+      const hDist =
+        Math.sqrt(hx*hx + hy*hy);
+
+      if(hDist > 0){
+
+        p.dx = hx / hDist;
+        p.dy = hy / hDist;
+      }
+    }
+
+    p.x += p.dx*p.speed;
+    p.y += p.dy*p.speed;
+
+    const dx =
+      p.x-player.x;
+
+    const dy =
+      p.y-player.y;
+
+    const dist =
+      Math.sqrt(dx*dx+dy*dy);
+
+    if(
+      dist <
+      p.radius+player.radius
+    ){
+
+      endGame();
+
+      return;
+    }
+
+    if(
+      p.x < 0 ||
+      p.x > canvas.width ||
+      p.y < 0 ||
+      p.y > canvas.height
+    ){
+
+      enemyProjectiles.splice(i,1);
+
+      dodges++;
+
+      updateUI();
+    }
+  }
+}
+
+function endGame(){
+
+  gameOver = true;
+
+  const surviveTime =
+    Math.floor(
+      (Date.now()-startTime)/1000
+    );
+
+  document.getElementById(
+    "gameOverScreen"
+  ).style.display = "flex";
+
+  document.getElementById(
+    "finalTime"
+  ).textContent =
+    "You Survived: " +
+    surviveTime + "s";
+
+  document.getElementById(
+    "finalHits"
+  ).textContent =
+    "Hits: " + hits;
+
+  const bestTime =
+    Number(
+      localStorage.getItem(
+        "bestTime"
+      ) || 0
+    );
+
+  const bestHits =
+    Number(
+      localStorage.getItem(
+        "bestHits"
+      ) || 0
+    );
+
+  if(surviveTime > bestTime){
+
+    localStorage.setItem(
+      "bestTime",
+      surviveTime
+    );
+  }
+
+  if(hits > bestHits){
+
+    localStorage.setItem(
+      "bestHits",
+      hits
+    );
+  }
+
+  loadScores();
+}
+
+function returnMenu(){
+
+  document.getElementById(
+    "gameOverScreen"
+  ).style.display = "none";
+
+  document.getElementById(
+    "menuScreen"
+  ).style.display = "flex";
+
+  gameStarted = false;
+}
+
+function updateZone(){
+
+  // shrink the zone
+  if(zone.radius > 120){
+
+    zone.radius -= zone.shrinkSpeed;
+  }
+
+  // distance from player to center
+  const dx =
+    player.x - zone.x;
+
+  const dy =
+    player.y - zone.y;
+
+  const dist =
+    Math.sqrt(dx*dx + dy*dy);
+
+  // player outside zone
+  if(dist > zone.radius - player.radius){
+
+    zone.damageCooldown--;
+
+    if(zone.damageCooldown <= 0){
+
+      endGame();
+
+      zone.damageCooldown = 60;
+    }
+  }
+}
+
+
+function drawCircle(obj){
+
+  // FIREBALL SKILLSHOT
+  if(obj.color === "deepskyblue"){
+
+    // outer glow
+    ctx.beginPath();
+    ctx.arc(obj.x, obj.y, obj.radius + 10, 0, Math.PI*2);
+
+    const glow = ctx.createRadialGradient(
+      obj.x,
+      obj.y,
+      2,
+      obj.x,
+      obj.y,
+      obj.radius + 10
+    );
+
+    glow.addColorStop(0, "#fff5b7");
+    glow.addColorStop(0.3, "orange");
+    glow.addColorStop(0.7, "orangered");
+    glow.addColorStop(1, "transparent");
+
+    ctx.fillStyle = glow;
+    ctx.fill();
+
+    // core
+    ctx.beginPath();
+    ctx.arc(obj.x, obj.y, obj.radius, 0, Math.PI*2);
+
+    const core = ctx.createRadialGradient(
+      obj.x,
+      obj.y,
+      2,
+      obj.x,
+      obj.y,
+      obj.radius
+    );
+
+    core.addColorStop(0, "white");
+    core.addColorStop(0.4, "yellow");
+    core.addColorStop(1, "red");
+
+    ctx.fillStyle = core;
+    ctx.fill();
+
+    return;
+  }
+
+  // NORMAL DRAWING
+  ctx.beginPath();
+
+  ctx.arc(
+    obj.x,
+    obj.y,
+    obj.radius,
+    0,
+    Math.PI*2
+  );
+
+  ctx.fillStyle = obj.color;
+
+  ctx.fill();
+}
+
+function drawGrass(){
+
+  for(let i=0;i<120;i++){
+
+    const x = (i * 137) % canvas.width;
+    const y = (i * 311) % canvas.height;
+
+    ctx.fillStyle = "rgba(80,120,80,0.15)";
+
+    ctx.beginPath();
+
+    ctx.arc(x,y,2,0,Math.PI*2);
+
+    ctx.fill();
+  }
+}
+
+function draw(){
+
+  ctx.clearRect(
+    0,
+    0,
+    canvas.width,
+    canvas.height
+  );
+
+   drawGrass();
+
+  if(!gameStarted) return;
+
+  // draw zone
+  ctx.beginPath();
+
+  ctx.arc(
+    zone.x,
+    zone.y,
+    zone.radius,
+    0,
+    Math.PI*2
+  );
+
+  ctx.strokeStyle = "rgba(0,255,255,0.9)";
+ctx.lineWidth = 10;
+
+ctx.shadowColor = "cyan";
+ctx.shadowBlur = 20;
+
+  ctx.stroke();
+
+  ctx.shadowBlur = 0;
+
+  drawCircle(player);
+
+  enemies.forEach(drawCircle);
+
+  projectiles.forEach(drawCircle);
+
+  enemyProjectiles.forEach(drawCircle);
+}
+
+
+function gameLoop(){
+
+  if(
+    gameStarted &&
+    !gameOver
+  ){
+
+    movePlayer();
+
+    updateEnemies();
+
+    updateProjectiles();
+
+    updateEnemyProjectiles();
+
+    updateZone();
+  }
+
+  draw();
+
+  requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+
+</script>
+
+</body>
+</html>
