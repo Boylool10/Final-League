@@ -8,6 +8,41 @@
 
 <style>
 
+#settingsButton{
+  margin-top:15px;
+  padding:15px 30px;
+  font-size:24px;
+  border:none;
+  border-radius:12px;
+}
+
+#settingsScreen{
+
+  position:absolute;
+  inset:0;
+
+  background:#0b0f18;
+
+  display:none;
+
+  flex-direction:column;
+  justify-content:center;
+  align-items:center;
+
+  color:white;
+
+  z-index:250;
+}
+
+.settingRow{
+  margin:15px;
+}
+
+.settingRow select{
+  margin-left:10px;
+  font-size:18px;
+}
+
 *{
   margin:0;
   padding:0;
@@ -203,7 +238,46 @@ canvas{
     PLAY
   </button>
 
+  <button id="settingsButton">
+    SETTINGS
+  </button>
+
 </div>
+
+<div id="settingsScreen">
+
+  <h1>SETTINGS</h1>
+
+  <div class="settingRow">
+    <label>Theme</label>
+
+    <select id="themeSelect">
+      <option value="dark">Dark</option>
+      <option value="light">Light</option>
+    </select>
+  </div>
+
+  <div class="settingRow">
+    <label>Movement</label>
+
+    <select id="movementSelect">
+      <option value="mouse">Right Click</option>
+      <option value="wasd">WASD</option>
+    </select>
+  </div>
+
+
+  <h3>Controls</h3>
+
+  <p>Q = Skillshot</p>
+  <p>F = Dash</p>
+  <p>Right Click or WASD = Move</p>
+
+  <button id="closeSettings">
+    Back
+  </button>
+
+</div> <!-- end settingsScreen -->
 
 <div id="ui">
 
@@ -266,11 +340,121 @@ canvas{
 
 <script>
 
+  let bossSpawned = false;
+let bossAlive = false;
+
+  let aimingQ = false;
+
+  let movementMode =
+  localStorage.getItem("movementMode")
+  || "mouse";
+
+let themeMode =
+  localStorage.getItem("themeMode")
+  || "dark";
+
+const keys = {};
+
+document
+.getElementById("settingsButton")
+.onclick = ()=>{
+
+  document
+  .getElementById("settingsScreen")
+  .style.display = "flex";
+};
+
+document
+.getElementById("closeSettings")
+.onclick = ()=>{
+
+  document
+  .getElementById("settingsScreen")
+  .style.display = "none";
+};
+
+function applyTheme(){
+
+  if(themeMode === "light"){
+
+    document.body.style.background =
+      "#d8e7d2";
+
+    canvas.style.background =
+      "#9bc98f";
+
+  }else{
+
+    document.body.style.background =
+      "#0f1117";
+
+    canvas.style.background =
+      "#181c25";
+  }
+}
+
+
+document
+.getElementById("themeSelect")
+.addEventListener("change",(e)=>{
+
+  themeMode = e.target.value;
+
+  localStorage.setItem(
+    "themeMode",
+    themeMode
+  );
+
+  applyTheme();
+});
+
+document
+.getElementById("movementSelect")
+.addEventListener("change",(e)=>{
+
+  movementMode = e.target.value;
+
+  localStorage.setItem(
+    "movementMode",
+    movementMode
+  );
+});
+
+window.addEventListener(
+  "keydown",
+  e=>{
+
+    keys[e.key.toLowerCase()] = true;
+  }
+);
+
+window.addEventListener(
+  "keyup",
+  e=>{
+
+    keys[e.key.toLowerCase()] = false;
+  }
+);
+
+
+
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 
+applyTheme();
+
 canvas.width = window.innerWidth;
 canvas.height = window.innerHeight;
+
+window.addEventListener("resize", () => {
+
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  zone.x = canvas.width / 2;
+  zone.y = canvas.height / 2;
+
+});
 
 const PLAYER_SKILLSHOT_RANGE = 500;
 const ENEMY_ATTACK_RANGE = 600;
@@ -342,6 +526,8 @@ document.getElementById("playButton")
 
 function resetGame(){
 
+  bossSpawned = false;
+bossAlive = false;
 
 zone.radius = 900;
   hits = 0;
@@ -454,6 +640,36 @@ type:isAOE
   });
 }
 
+function spawnBoss(){
+
+  bossSpawned = true;
+  bossAlive = true;
+
+  enemies.push({
+
+    id: Date.now() + Math.random(),
+
+    x: zone.x,
+    y: zone.y - 300,
+
+    radius: 50,
+
+    color: "gold",
+
+    type: "boss",
+
+   hp: 3,
+
+    spiralAngle: 0,
+
+    shootCooldown: 120,
+
+    strafeOffset: 0,
+
+    spiralAngle: 0
+  });
+}
+
 setInterval(()=>{
 
   if(gameStarted && !gameOver){
@@ -471,23 +687,21 @@ function shootProjectile(){
     );
 
   projectiles.push({
+  x: player.x + Math.cos(angle) * 25,
+  y: player.y + Math.sin(angle) * 25,
 
-    x:player.x,
-    y:player.y,
+  startX: player.x + Math.cos(angle) * 25,
+  startY: player.y + Math.sin(angle) * 25,
 
-    startX:player.x,
-    startY:player.y,
+  range: PLAYER_SKILLSHOT_RANGE,
+  radius: 16,
+  speed: 14,
 
-    range:PLAYER_SKILLSHOT_RANGE,
+  dx: Math.cos(angle),
+  dy: Math.sin(angle),
 
-    radius:12,
-    speed:14,
-
-    dx:Math.cos(angle),
-    dy:Math.sin(angle),
-
-    color:"deepskyblue"
-  });
+  color: "deepskyblue"
+});
 
   shots++;
 
@@ -500,27 +714,38 @@ window.addEventListener("keydown",(e)=>{
 
     if(!canQ || gameOver) return;
 
+    aimingQ = true;
+  }
+
+  if(e.key.toLowerCase()==="f"){
+
+    if(!canF || gameOver) return;
+
+    // your existing F code stays here
+  }
+});
+
+window.addEventListener("keyup",(e)=>{
+
+  if(e.key.toLowerCase()==="q"){
+
+    if(!aimingQ || !canQ || gameOver) return;
+
+    aimingQ = false;
     canQ = false;
 
     shootProjectile();
 
     let cd = 1.5;
 
-    const interval =
-      setInterval(()=>{
+    const interval = setInterval(()=>{
 
       cd -= 0.1;
 
-      document.getElementById(
-        "qText"
-      ).textContent =
-        cd > 0
-          ? cd.toFixed(1)
-          : "Q";
+      document.getElementById("qText").textContent =
+        cd > 0 ? cd.toFixed(1) : "Q";
 
-      document.getElementById(
-        "qOverlay"
-      ).style.height =
+      document.getElementById("qOverlay").style.height =
         ((cd/1.5)*100)+"%";
 
       if(cd <= 0){
@@ -529,9 +754,8 @@ window.addEventListener("keydown",(e)=>{
 
         canQ = true;
 
-        document.getElementById(
-          "qOverlay"
-        ).style.height = "0%";
+        document.getElementById("qOverlay").style.height =
+          "0%";
       }
 
     },100);
@@ -551,30 +775,20 @@ window.addEventListener("keydown",(e)=>{
 
     if(dist > 0){
 
-      player.x +=
-        (dx/dist)*180;
-
-      player.y +=
-        (dy/dist)*180;
+      player.x += (dx/dist)*180;
+      player.y += (dy/dist)*180;
     }
 
     let cd = 5;
 
-    const interval =
-      setInterval(()=>{
+    const interval = setInterval(()=>{
 
       cd -= 0.1;
 
-      document.getElementById(
-        "fText"
-      ).textContent =
-        cd > 0
-          ? cd.toFixed(1)
-          : "F";
+      document.getElementById("fText").textContent =
+        cd > 0 ? cd.toFixed(1) : "F";
 
-      document.getElementById(
-        "fOverlay"
-      ).style.height =
+      document.getElementById("fOverlay").style.height =
         ((cd/5)*100)+"%";
 
       if(cd <= 0){
@@ -583,9 +797,8 @@ window.addEventListener("keydown",(e)=>{
 
         canF = true;
 
-        document.getElementById(
-          "fOverlay"
-        ).style.height = "0%";
+        document.getElementById("fOverlay").style.height =
+          "0%";
       }
 
     },100);
@@ -594,6 +807,23 @@ window.addEventListener("keydown",(e)=>{
 });
 
 function movePlayer(){
+
+  if(movementMode === "wasd"){
+
+    if(keys["w"])
+      player.y -= player.speed;
+
+    if(keys["s"])
+      player.y += player.speed;
+
+    if(keys["a"])
+      player.x -= player.speed;
+
+    if(keys["d"])
+      player.x += player.speed;
+
+    return;
+  }
 
   const dx =
     player.targetX-player.x;
@@ -644,18 +874,52 @@ function updateEnemies(){
 
     enemy.shootCooldown--;
 
-    if(enemy.shootCooldown<=0){
+    if(enemy.shootCooldown <= 0){
 
       enemyShoot(enemy);
 
-      // faster attack speed
-      enemy.shootCooldown = 90;
+      if(enemy.type === "boss"){
+        enemy.shootCooldown = 100;
+      }else{
+        enemy.shootCooldown = 90;
+      }
     }
+
   });
+
 }
 
 
 function enemyShoot(enemy){
+
+  if(enemy.type === "boss"){
+
+  for(let i=0;i<8;i++){
+
+    const angle =
+      enemy.spiralAngle +
+      (Math.PI * 2 / 16) * i;
+
+    enemyProjectiles.push({
+
+      x: enemy.x,
+      y: enemy.y,
+
+      radius: 10,
+
+      speed: 5,
+
+      dx: Math.cos(angle),
+      dy: Math.sin(angle),
+
+      color: "gold"
+    });
+  }
+
+  enemy.spiralAngle += 0.4;
+
+  return;
+}
 
 if(enemy.type === "homing"){
 
@@ -781,10 +1045,27 @@ function updateProjectiles(){
 
         projectiles.splice(i,1);
 
-        const deadEnemy = enemies[j];
+      const deadEnemy = enemies[j];
 
-        enemies.splice(j,1);
+if(deadEnemy.type === "boss"){
 
+  deadEnemy.hp--;
+
+  if(deadEnemy.hp <= 0){
+
+    bossAlive = false;
+
+    enemies.splice(j,1);
+
+    hits += 3;
+  }
+
+}else{
+
+  enemies.splice(j,1);
+
+  hits++;
+}
         // remove homing shots from dead enemy
         for(
           let k=enemyProjectiles.length-1;
@@ -986,9 +1267,15 @@ function drawCircle(obj){
   // FIREBALL SKILLSHOT
   if(obj.color === "deepskyblue"){
 
-    // outer glow
-    ctx.beginPath();
-    ctx.arc(obj.x, obj.y, obj.radius + 10, 0, Math.PI*2);
+    // flame trail
+ctx.beginPath();
+ctx.arc(
+  obj.x - obj.dx * 12,
+  obj.y - obj.dy * 12,
+  obj.radius + 6,
+  0,
+  Math.PI * 2
+);
 
     const glow = ctx.createRadialGradient(
       obj.x,
@@ -1050,14 +1337,48 @@ function drawGrass(){
 
   for(let i=0;i<120;i++){
 
-    const x = (i * 137) % canvas.width;
-    const y = (i * 311) % canvas.height;
+   const x =
+  ((i * 137) + Math.sin(i)*50)
+  % canvas.width;
+
+const y =
+  ((i * 311) + Math.cos(i)*50)
+  % canvas.height;
 
     ctx.fillStyle = "rgba(80,120,80,0.15)";
 
     ctx.beginPath();
 
     ctx.arc(x,y,2,0,Math.PI*2);
+
+    ctx.fill();
+  }
+}
+
+function drawRocks(){
+
+  for(let i=0;i<25;i++){
+
+    const x =
+      ((i*421)+100)
+      % canvas.width;
+
+    const y =
+      ((i*177)+200)
+      % canvas.height;
+
+    ctx.fillStyle =
+      "rgba(70,70,70,0.25)";
+
+    ctx.beginPath();
+
+    ctx.arc(
+      x,
+      y,
+      12 + (i%3)*6,
+      0,
+      Math.PI*2
+    );
 
     ctx.fill();
   }
@@ -1072,11 +1393,37 @@ function draw(){
     canvas.height
   );
 
-   drawGrass();
+  drawGrass();
+  drawRocks();
 
   if(!gameStarted) return;
 
-  // draw zone
+  // Boss HP Bar
+  const boss =
+    enemies.find(
+      e => e.type === "boss"
+    );
+
+  if(boss){
+
+    ctx.fillStyle = "black";
+    ctx.fillRect(
+      canvas.width/2 - 200,
+      30,
+      400,
+      30
+    );
+
+    ctx.fillStyle = "gold";
+    ctx.fillRect(
+      canvas.width/2 - 200,
+      30,
+      (boss.hp / 3) * 400,
+      30
+    );
+  }
+
+  // Zone
   ctx.beginPath();
 
   ctx.arc(
@@ -1084,18 +1431,75 @@ function draw(){
     zone.y,
     zone.radius,
     0,
-    Math.PI*2
+    Math.PI * 2
   );
 
-  ctx.strokeStyle = "rgba(0,255,255,0.9)";
-ctx.lineWidth = 10;
+  ctx.strokeStyle =
+    "rgba(0,255,255,0.9)";
 
-ctx.shadowColor = "cyan";
-ctx.shadowBlur = 20;
+  ctx.lineWidth = 10;
+
+  ctx.shadowColor = "cyan";
+  ctx.shadowBlur = 20;
 
   ctx.stroke();
 
   ctx.shadowBlur = 0;
+
+  // Q Aim Preview
+  if(aimingQ){
+
+    const angle =
+      Math.atan2(
+        mouseY - player.y,
+        mouseX - player.x
+      );
+
+    const endX =
+      player.x +
+      Math.cos(angle) *
+      PLAYER_SKILLSHOT_RANGE;
+
+    const endY =
+      player.y +
+      Math.sin(angle) *
+      PLAYER_SKILLSHOT_RANGE;
+
+    ctx.beginPath();
+    ctx.moveTo(player.x, player.y);
+    ctx.lineTo(endX, endY);
+
+    ctx.strokeStyle =
+      "rgba(0,200,255,0.8)";
+
+    ctx.lineWidth = 6;
+
+    ctx.shadowColor =
+      "deepskyblue";
+
+    ctx.shadowBlur = 15;
+
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+
+    ctx.beginPath();
+
+    ctx.arc(
+      endX,
+      endY,
+      25,
+      0,
+      Math.PI * 2
+    );
+
+    ctx.strokeStyle =
+      "rgba(0,200,255,0.9)";
+
+    ctx.lineWidth = 3;
+
+    ctx.stroke();
+  }
 
   drawCircle(player);
 
@@ -1113,6 +1517,16 @@ function gameLoop(){
     gameStarted &&
     !gameOver
   ){
+
+    const surviveTime =
+  (Date.now() - startTime) / 1000;
+
+if(
+  surviveTime >= 20 &&
+  !bossSpawned
+){
+  spawnBoss();
+}
 
     movePlayer();
 
